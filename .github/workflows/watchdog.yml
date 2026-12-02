@@ -16,9 +16,9 @@ name: Watchdog — Re-run on Failure
 #   → Valor: Personal Access Token com scope "repo" (fine-grained: Actions=write)
 
 on:
-  schedule:
-    - cron: "37 8 * * *"    # 05:37 BRT
-    - cron: "37 10 * * *"   # 07:37 BRT — segunda chance
+  # Desde 02/12/2026 o vigia roda no Supabase do Metas (privado.vigiar_robos,
+  # 06:07, 09:07 e 12:07 BRT), que também dispara os coletores na hora certa.
+  # Este workflow fica só para conferência manual.
   workflow_dispatch:
     inputs:
       target:

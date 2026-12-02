@@ -198,7 +198,7 @@ LOJAS = [
     # O nome no BIP360 ainda não existia quando a loja foi cadastrada aqui; a
     # seleção casa pelo código ("MARINGÁ 09"), então o sufixo pode diferir.
     {"key": "mga9",   "bip_name": "MARINGÁ 09 - BONIFÁCIO MALL (PR)", "abertura": "23/10/2026"},
-    {"key": "mga10",  "bip_name": "MARINGÁ 10 - SHOPPING CATUAÍ (PR)", "abertura": None},
+    {"key": "mga10",  "bip_name": "MARINGÁ 10 - SHOPPING CATUAÍ (PR)", "abertura": "04/12/2026"},
 ]
 
 # Loja nova que ainda não aparece no dropdown do BIP360 nesses primeiros dias
