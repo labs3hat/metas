@@ -285,7 +285,7 @@ LOJAS = [
     # Lojas novas: entram a partir de "abertura" (None = ainda sem data, fica
     # fora). Mesma regra de indicadores_scraper.py.
     {"bip_name": "MARINGÁ 09 - BONIFÁCIO MALL (PR)",                  "key": "mga9",  "abertura": "23/10/2026"},
-    {"bip_name": "MARINGÁ 10 - SHOPPING CATUAÍ (PR)",                 "key": "mga10", "abertura": None},
+    {"bip_name": "MARINGÁ 10 - SHOPPING CATUAÍ (PR)",                 "key": "mga10", "abertura": "04/12/2026"},
 ]
 
 # Loja nova que ainda não aparece no dropdown do BIP360 nos primeiros dias

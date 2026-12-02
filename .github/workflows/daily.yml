@@ -1,10 +1,11 @@
 name: BIP360 Daily Scraper
 
 on:
-  schedule:
-    # 03:07 BRT = 06:07 UTC. Minuto quebrado de propósito: o GitHub atrasa os
-    # agendamentos da virada da hora (em out/2026, 5 a 6 horas).
-    - cron: "7 6 * * *"
+  # Quem dispara é o Supabase do Metas, às 03:07 BRT (pg_cron + workflow_dispatch,
+  # migration 20261202000100 do metas-41944e89), com vigia às 06:07, 09:07 e
+  # 12:07. O "schedule" do GitHub saiu em 02/12/2026: atrasava até 20 horas
+  # (01/12: a coleta das 03:07 começou às 23:03). Um pedido direto começa em
+  # segundos.
   workflow_dispatch:
 
 # Uma execução por vez: o watchdog pode disparar enquanto o agendamento
