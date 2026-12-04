@@ -202,6 +202,20 @@ class ClienteColeta:
             log.info("  [banco] operadores %s %s: %d operador(es)", loja, data_br, len(operadores))
         return resposta is not None
 
+    def enviar_valor_produto(self, loja: str, data_br: str, linhas: list[dict]) -> bool:
+        """Valor por operador e produto em UM dia de UMA loja (relatório Venda
+        de Produto por Operador, Índice Valor): [{operador, produto, valor,
+        linhas}]. Dia sem venda: lista vazia. O log não mostra valor."""
+        resposta = self._enviar({
+            "acao": "valor_produto",
+            "loja": chave_no_banco(loja),
+            "data": data_iso(data_br),
+            "linhas": linhas,
+        })
+        if resposta is not None:
+            log.info("  [banco] valor por produto %s %s: %d linha(s)", loja, data_br, len(linhas))
+        return resposta is not None
+
     def enviar_lactea(self, loja: str, data_br: str, itens: list, sem_registros: bool) -> bool:
         """APTE de bebida láctea de UM dia de UMA loja (Saída de Composição,
         lactea_scraper.py). `itens`: SaborDoDia de lactea.py. Só acompanhamento:
