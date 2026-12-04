@@ -23,6 +23,7 @@ import gspread
 import logging
 
 from banco_coleta import ClienteColeta, chave_no_banco
+from valor_produto import ler_valor_por_produto
 from google.oauth2.service_account import Credentials
 
 # ── LEITURA DE EXCEL (formato real detectado por assinatura de bytes) ────────
@@ -1772,12 +1773,53 @@ def parse_valor_xls(file_path: str) -> dict[str, float]:
 MAX_DIAS_OPERADORES = 3
 
 
-def coletar_operadores(page, store: dict, cliente, dias: list[str], download_dir: str) -> None:
-    """Clientes (Índice Pessoas Atendidas) e receita (Índice Valor) de cada
-    operador em cada dia, para o banco."""
+def enviar_valor_por_produto(cliente, store: dict, dia: str, arquivo_valor: str | None,
+                             receita_do_dia: float | None = None) -> bool:
+    """Manda ao banco as linhas operador + produto + valor do arquivo do Índice
+    "Valor" (o mesmo da receita por operador). É a base para achar a venda a
+    preço simbólico (R$ 0,01 / R$ 0,02 — voucher; André, 04/12/2026).
+
+    Nunca derruba a coleta: falha vira aviso, o dia fica sem "valor_produto"
+    no banco e a próxima execução tenta de novo. O aviso não mostra valor de
+    venda (repositório público)."""
+    try:
+        linhas = (ler_valor_por_produto(open_workbook_smart(arquivo_valor).sheets()[0])
+                  if arquivo_valor else [])
+        # As duas leituras do mesmo arquivo têm de dar a mesma receita: se não
+        # derem, esta leitura perdeu ou dobrou linha e o dia não é gravado.
+        if receita_do_dia is not None and abs(sum(l.valor for l in linhas) - receita_do_dia) > 0.005:
+            raise Exception("a soma por produto não bate com a receita por operador do mesmo arquivo")
+    except Exception as e:
+        print(f"  ⚠️ [banco] valor por produto {store['key']} {dia} não lido: {e} — tenta de novo amanhã")
+        return False
+    return cliente.enviar_valor_produto(store["key"], dia, [l.para_o_banco() for l in linhas])
+
+
+# Dias que já têm operadores no banco e ainda não têm o valor por produto: uma
+# busca por dia e loja (só o Índice Valor), no máximo este tanto por execução.
+MAX_DIAS_VALOR_PRODUTO = 2
+
+
+def coletar_valor_produto(page, store: dict, cliente, dias: list[str], download_dir: str) -> None:
+    """Valor por produto dos dias em `dias`, os mais recentes primeiro."""
     def chave(d: str) -> str:
         return d[6:10] + d[3:5] + d[0:2]
 
+    for d in sorted(dias, key=chave, reverse=True)[:MAX_DIAS_VALOR_PRODUTO]:
+        arquivo_valor = download_indice_dia(page, store, download_dir, f"{d} 00:00:00",
+                                            f"{d} 23:59:59", "Valor",
+                                            "_vp" + d[:5].replace("/", ""))
+        enviar_valor_por_produto(cliente, store, d, arquivo_valor)
+
+
+def coletar_operadores(page, store: dict, cliente, dias: list[str], download_dir: str) -> list[str]:
+    """Clientes (Índice Pessoas Atendidas) e receita (Índice Valor) de cada
+    operador em cada dia, para o banco. Do mesmo arquivo do Valor sai o valor
+    por produto. Devolve os dias em que o valor por produto foi gravado."""
+    def chave(d: str) -> str:
+        return d[6:10] + d[3:5] + d[0:2]
+
+    com_valor_produto: list[str] = []
     for d in sorted(dias, key=chave, reverse=True)[:MAX_DIAS_OPERADORES]:
         ini, fim = f"{d} 00:00:00", f"{d} 23:59:59"
         sufixo = "_" + d[:5].replace("/", "")
@@ -1797,6 +1839,9 @@ def coletar_operadores(page, store: dict, cliente, dias: list[str], download_dir
         print(f"  Operadores {d}: {len(operadores)} operador(es), "
               f"{sum(pessoas.values())} cliente(s), R$ {sum(receita.values()):.2f}")
         cliente.enviar_operadores(store["key"], d, operadores)
+        if enviar_valor_por_produto(cliente, store, d, arquivo_valor, sum(receita.values())):
+            com_valor_produto.append(d)
+    return com_valor_produto
 
 
 def go_to_tm_report(page):
@@ -2358,7 +2403,7 @@ def parse_xls(file_path: str) -> dict:
 def process_store(page, store, tmpdir, ws_gsheet, ws_op, ws_tm,
                   hist_days, hist_data_rows, existing_hist_dates,
                   cliente=None, presentes_banco=None, presentes_atendimentos=None,
-                  presentes_operadores=None):
+                  presentes_operadores=None, presentes_valor_produto=None):
     """
     Processa uma loja já com browser/página abertos:
       1. login + seleção de loja
@@ -2455,15 +2500,30 @@ def process_store(page, store, tmpdir, ws_gsheet, ws_op, ws_tm,
 
     # ── Receita e clientes por operador (só banco) ──
     # Como o Totem: falha vira aviso, a loja e a planilha seguem.
+    com_valor_produto: list[str] = []
     if cliente is not None and presentes_operadores is not None:
         faltando = [d for d in hist_days
                     if (chave_no_banco(store["key"]), d) not in presentes_operadores]
         if faltando:
             try:
-                coletar_operadores(page, store, cliente, faltando, tmpdir)
+                com_valor_produto = coletar_operadores(page, store, cliente, faltando, tmpdir)
             except Exception as oe:
                 print(f"  ⚠️ [banco] operadores {store['key']} {faltando} não coletado: {oe}")
                 save_debug(page, f"operadores_{store['key']}")
+
+    # ── Valor por produto (só banco): venda a preço simbólico / voucher ──
+    # O dia novo já foi junto com os operadores (mesmo arquivo). Aqui entram
+    # os dias que têm operadores e ainda não têm o valor por produto.
+    if cliente is not None and presentes_valor_produto is not None:
+        faltando = [d for d in hist_days
+                    if (chave_no_banco(store["key"]), d) not in presentes_valor_produto
+                    and d not in com_valor_produto]
+        if faltando:
+            try:
+                coletar_valor_produto(page, store, cliente, faltando, tmpdir)
+            except Exception as ve:
+                print(f"  ⚠️ [banco] valor por produto {store['key']} {faltando} não coletado: {ve}")
+                save_debug(page, f"valor_produto_{store['key']}")
 
     # ── Ticket Médio mensal ──
     tm_file_path = download_tm_xls(page, store, tmpdir)
@@ -2505,6 +2565,7 @@ def main():
     presentes_banco = cliente.dias_presentes("vendas", hist_days) if cliente else None
     presentes_atendimentos = cliente.dias_presentes("atendimentos", hist_days) if cliente else None
     presentes_operadores = cliente.dias_presentes("operadores", hist_days) if cliente else None
+    presentes_valor_produto = cliente.dias_presentes("valor_produto", hist_days) if cliente else None
 
     ok_stores = []
     failed_stores = []          # lojas cujo essencial falhou mesmo após retry
@@ -2543,7 +2604,7 @@ def main():
                             page, store, tmpdir, ws_gsheet, ws_op, ws_tm,
                             dias_da_loja, hist_data_rows, existing_hist_dates,
                             cliente, presentes_banco, presentes_atendimentos,
-                            presentes_operadores,
+                            presentes_operadores, presentes_valor_produto,
                         )
                         hist_pending_total += hist_pending
                         ok_stores.append(store["key"])
