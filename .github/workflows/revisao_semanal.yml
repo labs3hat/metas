@@ -1,0 +1,61 @@
+name: BIP360 Revisão semanal das vendas
+
+# Toda segunda o Supabase do Metas pede esta execução (pg_cron às 04:37 de São
+# Paulo + workflow_dispatch; migration 20261208000200 do metas-41944e89).
+# Baixa de novo os 7 dias anteriores de vendas de todas as lojas e regrava no
+# banco; o que mudou aparece em Gestão → Coleta → Revisão semanal. Só banco:
+# a planilha não muda. revisao_semanal.py explica os cuidados.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lojas:
+        description: "Chaves separadas por vírgula (vazio = todas)"
+        required: false
+        default: ""
+
+# Mesma fila da coleta das metas: o mesmo usuário no BIP360 não pode ter duas
+# sessões trocando de loja ao mesmo tempo. Se a coleta das 03:07 ainda estiver
+# rodando, a revisão espera.
+concurrency:
+  group: bip360-daily
+  cancel-in-progress: false
+
+jobs:
+  revisao:
+    runs-on: ubuntu-22.04
+    # ~10 lojas x 7 dias; um dia leva perto de 40 s com login e troca de loja.
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Testes da revisão
+        run: python -m unittest test_revisao_semanal -v
+
+      - name: Revisar a semana
+        env:
+          BIP_USER: ${{ secrets.BIP_USER }}
+          BIP_PASS: ${{ secrets.BIP_PASS }}
+          # scraper.py (de onde vêm o login e a troca de loja) lê no import.
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          COLETA_TOKEN: ${{ secrets.COLETA_TOKEN }}
+          # Repositório público: nada de linha a linha de venda no log.
+          DEBUG_STORES: ""
+          IN_LOJAS: ${{ inputs.lojas }}
+        run: |
+          args=()
+          [ -n "$IN_LOJAS" ] && args+=(--lojas "$IN_LOJAS")
+          python revisao_semanal.py "${args[@]}"
