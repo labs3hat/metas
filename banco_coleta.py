@@ -111,11 +111,9 @@ class ClienteColeta:
         return None
 
     # ── Ações ─────────────────────────────────────────────────────────────
-    def enviar_vendas(self, loja: str, data_br: str, operadores: dict[str, dict],
-                      linhas: list[dict] | None = None) -> bool:
-        """Vendas de UM dia de UMA loja, por operador. Dia sem venda: operadores={}.
-        `linhas`: as linhas cruas do relatório ({operador, produto, quantidade}),
-        que o banco classifica pelas regras cadastradas; [] = dia sem venda."""
+    @staticmethod
+    def _corpo_vendas(acao: str, loja: str, data_br: str, operadores: dict[str, dict],
+                      linhas: list[dict] | None) -> dict:
         lista = [
             {
                 "nome": nome,
@@ -128,18 +126,37 @@ class ClienteColeta:
             for nome, valores in operadores.items()
         ]
         corpo = {
-            "acao": "vendas",
+            "acao": acao,
             "loja": chave_no_banco(loja),
             "data": data_iso(data_br),
             "operadores": lista,
         }
         if linhas is not None:
             corpo["linhas"] = linhas
-        resposta = self._enviar(corpo)
+        return corpo
+
+    def enviar_vendas(self, loja: str, data_br: str, operadores: dict[str, dict],
+                      linhas: list[dict] | None = None) -> bool:
+        """Vendas de UM dia de UMA loja, por operador. Dia sem venda: operadores={}.
+        `linhas`: as linhas cruas do relatório ({operador, produto, quantidade}),
+        que o banco classifica pelas regras cadastradas; [] = dia sem venda."""
+        resposta = self._enviar(self._corpo_vendas("vendas", loja, data_br, operadores, linhas))
         if resposta is not None:
             log.info("  [banco] vendas %s %s: %s linha(s), %s linha(s) de produto", loja, data_br,
                      resposta.get("linhas"), "sem" if linhas is None else len(linhas))
         return resposta is not None
+
+    def revisar_vendas(self, loja: str, data_br: str, operadores: dict[str, dict],
+                       linhas: list[dict] | None) -> dict | None:
+        """Revisão semanal (revisao_semanal.py): regrava o dia como enviar_vendas e
+        devolve o que o banco achou — {"situacao": "revisado", "diferencas": n,
+        "ja_tinha": bool} ou {"situacao": "mes_fechado"}. None se não gravou."""
+        resposta = self._enviar(
+            self._corpo_vendas("revisar_vendas", loja, data_br, operadores, linhas))
+        if resposta is not None:
+            log.info("  [banco] revisão %s %s: %s", loja, data_br,
+                     {k: resposta.get(k) for k in ("situacao", "diferencas", "ja_tinha")})
+        return resposta
 
     def enviar_indicadores(self, loja: str, data_br: str, receita: float,
                            ticket_medio: float, pessoas: int) -> bool:
