@@ -13,6 +13,14 @@ on:
         description: "Chaves separadas por vírgula (vazio = todas)"
         required: false
         default: ""
+      de:
+        description: "Data inicial dd/mm/aaaa (vazio = os 7 dias anteriores)"
+        required: false
+        default: ""
+      ate:
+        description: "Data final dd/mm/aaaa (vazio = igual à inicial)"
+        required: false
+        default: ""
 
 # Mesma fila da coleta das metas: o mesmo usuário no BIP360 não pode ter duas
 # sessões trocando de loja ao mesmo tempo. Se a coleta das 03:07 ainda estiver
@@ -55,7 +63,11 @@ jobs:
           # Repositório público: nada de linha a linha de venda no log.
           DEBUG_STORES: ""
           IN_LOJAS: ${{ inputs.lojas }}
+          IN_DE: ${{ inputs.de }}
+          IN_ATE: ${{ inputs.ate }}
         run: |
           args=()
           [ -n "$IN_LOJAS" ] && args+=(--lojas "$IN_LOJAS")
+          [ -n "$IN_DE" ] && args+=(--de "$IN_DE")
+          [ -n "$IN_ATE" ] && args+=(--ate "$IN_ATE")
           python revisao_semanal.py "${args[@]}"
