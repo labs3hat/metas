@@ -24,7 +24,10 @@ Cuidados:
   * O repositório é público: o log não mostra quantidade, valor nem a tela do BIP.
 
   python revisao_semanal.py                 # 7 dias anteriores, todas as lojas
-  python revisao_semanal.py --lojas mga1    # só algumas (teste)
+  python revisao_semanal.py --lojas sjp1    # só algumas (teste)
+  python revisao_semanal.py --de 04/12/2026 --ate 06/12/2026 --lojas mga10
+                                            # dias escolhidos (loja que entrou
+                                            # tarde no BIP, dia fora da janela)
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ import os
 import tempfile
 import time
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from playwright.sync_api import sync_playwright
 
@@ -65,11 +68,29 @@ class Placar:
     lojas_erro: int = 0
 
 
-def dias_a_revisar() -> list[str]:
-    """Os 7 dias anteriores a hoje (São Paulo), do mais antigo para o mais novo."""
+def dias_a_revisar(de: str = "", ate: str = "") -> list[str]:
+    """Sem período: os 7 dias anteriores a hoje (São Paulo), do mais antigo
+    para o mais novo. Com --de/--ate (dd/mm/aaaa): esses dias, que precisam ser
+    anteriores a hoje e no máximo 62 — entrada errada é erro, não lista vazia."""
     hoje = s.br_now()
-    return [(hoje - timedelta(days=i)).strftime("%d/%m/%Y")
-            for i in range(DIAS_REVISADOS, 0, -1)]
+    if not de:
+        if ate:
+            raise ValueError("--ate sem --de")
+        return [(hoje - timedelta(days=i)).strftime("%d/%m/%Y")
+                for i in range(DIAS_REVISADOS, 0, -1)]
+    try:
+        inicio = datetime.strptime(de, "%d/%m/%Y").date()
+        fim = datetime.strptime(ate or de, "%d/%m/%Y").date()
+    except ValueError as e:
+        raise ValueError(f"período inválido de={de!r} ate={ate!r}: use dd/mm/aaaa") from e
+    if fim < inicio:
+        raise ValueError(f"período invertido: {de} a {ate}")
+    if fim >= hoje.date():
+        raise ValueError(f"{fim:%d/%m/%Y} não é anterior a hoje ({hoje:%d/%m/%Y})")
+    total = (fim - inicio).days + 1
+    if total > 62:
+        raise ValueError(f"período de {total} dias; o máximo é 62")
+    return [(inicio + timedelta(days=i)).strftime("%d/%m/%Y") for i in range(total)]
 
 
 def revisar_dia(page, loja: dict, dia: str, pasta: str, cliente: ClienteColeta,
@@ -152,7 +173,13 @@ def main() -> int:
                         format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     ap = argparse.ArgumentParser()
     ap.add_argument("--lojas", default="", help="chaves separadas por vírgula (padrão: todas)")
+    ap.add_argument("--de", default="", help="dd/mm/aaaa (padrão: os 7 dias anteriores)")
+    ap.add_argument("--ate", default="", help="dd/mm/aaaa (padrão: igual a --de)")
     args = ap.parse_args()
+    try:
+        dias = dias_a_revisar(args.de.strip(), args.ate.strip())
+    except ValueError as e:
+        raise SystemExit(f"Período: {e}")
 
     cliente = ClienteColeta.do_ambiente()
     if cliente is None:
@@ -164,7 +191,6 @@ def main() -> int:
 
     iniciado_em = s.br_now().isoformat()
     inicio = time.time()
-    dias = dias_a_revisar()
     log.info("início: %d loja(s), dias %s a %s", len(lojas), dias[0], dias[-1])
     placar = Placar()
 

@@ -48,6 +48,18 @@ class RevisaoSemanal(unittest.TestCase):
                          ["07/12/2026", "08/12/2026", "09/12/2026", "10/12/2026",
                           "11/12/2026", "12/12/2026", "13/12/2026"])
 
+    def test_periodo_escolhido(self):
+        self.assertEqual(r.dias_a_revisar("04/12/2026", "06/12/2026"),
+                         ["04/12/2026", "05/12/2026", "06/12/2026"])
+        self.assertEqual(r.dias_a_revisar("04/12/2026"), ["04/12/2026"])
+
+    def test_periodo_invalido_e_erro(self):
+        for de, ate in (("06/12/2026", "04/12/2026"), ("14/12/2026", ""),
+                        ("2026-12-04", ""), ("", "06/12/2026"),
+                        ("01/09/2026", "13/12/2026")):
+            with self.assertRaises(ValueError, msg=f"{de}..{ate}"):
+                r.dias_a_revisar(de, ate)
+
     def test_sem_arquivo_nao_envia_nada(self):
         falso.download_xls_daterange = baixar(None)
         cliente, placar = ClienteFalso({"situacao": "revisado"}), r.Placar()
